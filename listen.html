@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#103d35"><meta name="description" content="Send and receive Morse with a browser, a keyboard or an Arduino telegraph."><title>Receiver · Telegraph Desk</title><link rel="icon" href="data:,"><link rel="stylesheet" href="assets/fonts.css"><link rel="stylesheet" href="assets/desk.css"><script src="assets/receiver.js" defer></script></head><body data-role="receiver">
+<header class="mast"><div class="wrap mast-inner"><a class="brand" href="./" aria-label="Telegraph Desk home"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Telegraph Desk</a><a class="guide-link" href="#guide" id="guideJump">How it works</a></div></header>
+<main class="wrap"><div class="intro"><div><h1>Receive a telegram</h1><p>Hear the sender’s rhythm and read the letters as your telegrams arrive.</p></div></div>
+<p id="problem" class="warning" role="alert" hidden></p><div class="desk"><section class="instrument" aria-label="Telegraph instrument">
+<div class="screen">
+ <div class="screen-bar"><h2>Signal monitor</h2><span class="lamp-status"><i id="lamp" aria-hidden="true"></i><span id="signalState">Key up</span></span></div>
+ <div class="plot-wrap"><canvas id="trace" width="660" height="154" aria-label="Graph of key presses over time">Key presses appear in the message tape.</canvas></div>
+ <div class="screen-foot"><span id="traceLabel">SOS example</span><span id="traceDuration">6.75 s</span></div>
+</div>
+
+<div class="key-controls"><button id="listen" class="paddle listen" disabled>Start listening</button><div class="control-line"><span id="connection" role="status">Ready to connect</span><button class="text-button sound-toggle" id="sound" type="button" aria-pressed="true">Sound on</button></div></div>
+</section>
+<section class="tape"><div class="tape-heading"><h2>Latest telegram</h2><span id="receivedAt" class="fine"></span></div>
+<div class="paper"><div class="paper-body"><p class="tiny-label">Decoded text</p><p id="plain" class="transcript empty" aria-live="polite">Waiting for a telegram</p><p class="tiny-label">Morse</p><p id="code" class="morse empty">Incoming dots and dashes appear here.</p></div><div class="paper-footer"><span id="count">0 marks</span><span id="paperTime">0.00 s</span></div></div><div class="tape-actions"><span id="replay"></span><button id="stopSound" class="text-button" disabled>Stop playback</button></div></section></div>
+<p id="captureNote" class="note" role="status"></p><section id="older" class="log" hidden><h2>Earlier telegrams</h2><div id="inbox"></div></section><p id="receiptNote" class="dim" role="status"></p><details class="fold" id="guide"><summary>How it works</summary><div class="guide-body"><p>Tap <strong>Start listening</strong> and leave this page open. When the sender sends a finished telegram, your browser decrypts the timings, flashes the signal light and plays the original rhythm. The sender gets a receipt when this browser receives it.</p><p>Use <strong>Replay</strong> to hear a telegram again. The receiver checks for messages still available from the last 12 hours when you return. A square in the transcript means the recorded Morse group has no matching letter.</p></div></details>
+<p id="storage" class="dim" hidden>Local history is unavailable in this browser. Keep this tab open during the exchange.</p>
+<noscript><p>Turn on JavaScript to use the telegraph.</p></noscript>
+</main></body></html>

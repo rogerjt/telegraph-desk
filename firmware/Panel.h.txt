@@ -1,0 +1,59 @@
+#pragma once
+#include <Arduino.h>
+#include <Arduino_LED_Matrix.h>
+
+// Each station uses D2 for its normally open key and D7 for its signal lamp.
+// D8 drives only the relay module's signal input. Its coil gets power from 5V.
+constexpr uint8_t keyPin = 2;
+constexpr uint8_t lampPin = 7;
+constexpr uint8_t relayPin = 8;
+ArduinoLEDMatrix matrix;
+
+const uint8_t symbols[][8] = {
+  {0, 14, 17, 1, 2, 4, 0, 4},    // ?  waiting
+  {0, 0, 0, 1, 2, 20, 8, 0},    // check  linked
+  {0, 31, 4, 4, 4, 4, 4, 0},    // T  key pressed here
+  {0, 30, 17, 17, 30, 20, 18, 0}, // R  signal arriving
+  {0, 16, 16, 30, 17, 17, 30, 0}  // b  bench test
+};
+enum Icon { Waiting, Linked, Transmitting, Receiving, Bench, KeyHistory };
+int displayedIcon = -1;
+void showIcon(Icon icon) {
+  if (displayedIcon == icon) return;
+  displayedIcon = icon;
+  uint8_t pixels[8][12] = {};
+  for (int row = 0; row < 8; row++) {
+    for (int col = 0; col < 5; col++) {
+      pixels[row][col + 3] = (symbols[icon][row] >> (4 - col)) & 1;
+    }
+  }
+  matrix.renderBitmap(pixels, 8, 12);
+}
+
+void soundAndLight(bool on) {
+  digitalWrite(lampPin, on ? HIGH : LOW);
+  digitalWrite(relayPin, on == RELAY_ACTIVE_HIGH ? HIGH : LOW);
+}
+
+void setupPanel() {
+  pinMode(keyPin, INPUT_PULLUP);
+  digitalWrite(relayPin, RELAY_ACTIVE_HIGH ? LOW : HIGH);
+  pinMode(relayPin, OUTPUT);
+  pinMode(lampPin, OUTPUT);
+  soundAndLight(false);
+  matrix.begin();
+}
+
+bool keyDown = false;
+bool readKeyChange() {
+  static bool previousSample = false;
+  static unsigned long since = 0;
+  bool sample = digitalRead(keyPin) == LOW;
+  if (sample != previousSample) {
+    since = millis();
+    previousSample = sample;
+  }
+  if (sample == keyDown || millis() - since < 12) return false;
+  keyDown = sample;
+  return true;
+}

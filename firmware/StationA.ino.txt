@@ -1,0 +1,4 @@
+// StationA is preconfigured. Open this file in Arduino IDE.
+constexpr bool HOST_STATION = true;
+constexpr bool RELAY_ACTIVE_HIGH = true;
+#include "Radio.h"

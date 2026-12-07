@@ -1,0 +1,316 @@
+#pragma once
+#include "Panel.h"
+#include <WiFiS3.h>
+#include <WiFiUdp.h>
+
+// A creates this local network. Only the paired boards need these credentials.
+const char networkName[] = "TELEGRAPH_NETWORK_PLACEHOLDER";
+const char password[] = "TELEGRAPH_PASSWORD_PLACEHOLDER";
+constexpr uint16_t port = 4210;
+constexpr unsigned long repeatMs = 90;
+constexpr unsigned long timeoutMs = 750;
+constexpr uint8_t packetVersion = 2;
+constexpr size_t statePacketSize = 12;
+constexpr size_t timedPacketSize = statePacketSize + 8;
+// The original firmware displays only the bottom nine history bits. The spare
+// high bit advertises timing support without changing its 12-byte packet.
+constexpr uint16_t timingFlag = 0x8000;
+constexpr char localStation = HOST_STATION ? 'A' : 'B';
+constexpr char otherStation = HOST_STATION ? 'B' : 'A';
+bool peerSupportsTiming = false;
+
+WiFiUDP udp;
+IPAddress peer(0, 0, 0, 0);
+bool socketOpen = false;
+bool linked = false;
+bool remoteDown = false;
+uint16_t sentSequence = 0, receivedSequence = 0;
+unsigned long lastReceived = 0, lastSent = 0, lastStatus = 0;
+unsigned long lastAttempt = 0;
+bool attempted = false;
+
+// The external lamp and buzzer follow either key. Only the physical local key
+// goes on the air, so an incoming mark cannot echo back to its sender.
+void updateSounder() {
+  soundAndLight(keyDown || remoteDown);
+}
+
+// Nine positions fit SOS on the 12 x 8 matrix: three marks per row.
+constexpr uint8_t historySize = 9;
+constexpr unsigned long dashThresholdMs = 500;
+constexpr unsigned long historyHoldMs = 4000;
+
+struct MorseHistory {
+  // The oldest mark is in bit 0. A set bit represents a dash.
+  uint16_t dashes = 0;
+  uint16_t revision = 0;
+  uint8_t count = 0;
+  unsigned long updatedAt = 0;
+
+  bool visible(unsigned long now) const {
+    return count && now - updatedAt < historyHoldMs;
+  }
+
+  void append(bool dash, unsigned long now) {
+    if (count == historySize) {
+      dashes >>= 1;
+      --count;
+    }
+    if (dash) dashes |= uint16_t(1) << count;
+    ++count;
+    ++revision;
+    updatedAt = now;
+  }
+};
+
+MorseHistory localHistory, partnerHistory;
+const MorseHistory* latestHistory = nullptr;
+const MorseHistory* renderedHistory = nullptr;
+uint16_t renderedRevision = 0;
+unsigned long pressedAt = 0, releasedAt = 0;
+bool haveReleased = false;
+uint32_t currentGap = 0, lastGap = 0, lastHold = 0;
+
+void reportMark(char origin, uint32_t gap, uint32_t hold) {
+  Serial.print("WT1 MARK ");
+  Serial.print(origin);
+  Serial.print(' ');
+  Serial.print(gap);
+  Serial.print(' ');
+  Serial.println(hold);
+}
+
+void reportPeer() {
+  Serial.print("WT1 PEER ");
+  Serial.println(!linked ? "OFF" : (peerSupportsTiming ? "TIMED" : "LEGACY"));
+}
+
+void serviceUsb() {
+  while (Serial.available() > 0) {
+    if (Serial.read() == '?') {
+      Serial.print("WT1 READY ");
+      Serial.println(localStation);
+      reportPeer();
+    }
+  }
+}
+
+void putDuration(uint8_t* dest, uint32_t value) {
+  for (int i = 3; i >= 0; --i) {
+    dest[i] = uint8_t(value);
+    value >>= 8;
+  }
+}
+
+uint32_t getDuration(const uint8_t* src) {
+  uint32_t value = 0;
+  for (int i = 0; i < 4; ++i) value = (value << 8) | src[i];
+  return value;
+}
+
+void recordLocalEdge() {
+  unsigned long now = millis();
+  if (keyDown) {
+    if (!localHistory.visible(now)) {
+      localHistory.count = 0;
+      localHistory.dashes = 0;
+    }
+    currentGap = haveReleased ? uint32_t(now - releasedAt) : 0;
+    pressedAt = now;
+    Serial.print("WT1 DOWN ");
+    Serial.println(localStation);
+    return;
+  }
+  lastGap = currentGap;
+  lastHold = now - pressedAt;
+  releasedAt = now;
+  haveReleased = true;
+  localHistory.append(lastHold >= dashThresholdMs, now);
+  reportMark(localStation, lastGap, lastHold);
+  latestHistory = &localHistory;
+}
+
+void recordPartnerHistory(uint8_t count, uint16_t dashes, uint16_t revision, bool newlyLinked) {
+  if (!count) {
+    // Remember the revision without clearing a message that is still being read.
+    partnerHistory.revision = revision;
+    return;
+  }
+  if (!newlyLinked && revision == partnerHistory.revision) return;
+
+  partnerHistory.count = count;
+  partnerHistory.dashes = dashes;
+  partnerHistory.revision = revision;
+  partnerHistory.updatedAt = millis();
+  latestHistory = &partnerHistory;
+  renderedHistory = nullptr;
+
+  Serial.print("Received Morse: ");
+  for (uint8_t i = 0; i < count; ++i) {
+    Serial.print((dashes & (uint16_t(1) << i)) ? '-' : '.');
+  }
+  Serial.println();
+}
+
+void showStationStatus() {
+  if (keyDown) {
+    showIcon(Transmitting);
+  } else if (remoteDown) {
+    showIcon(Receiving);
+  } else if (latestHistory && latestHistory->visible(millis())) {
+    if (displayedIcon == KeyHistory && renderedHistory == latestHistory &&
+        renderedRevision == latestHistory->revision) return;
+    displayedIcon = KeyHistory;
+    renderedHistory = latestHistory;
+    renderedRevision = latestHistory->revision;
+    uint8_t pixels[8][12] = {};
+    for (uint8_t i = 0; i < latestHistory->count; ++i) {
+      uint8_t row = (i / 3) * 3;
+      uint8_t col = (i % 3) * 4;
+      uint8_t width = (latestHistory->dashes & (uint16_t(1) << i)) ? 3 : 1;
+      for (uint8_t j = 0; j < width; ++j) pixels[row][col + j] = 1;
+    }
+    matrix.renderBitmap(pixels, 8, 12);
+  } else {
+    showIcon(linked ? Linked : Waiting);
+  }
+}
+
+void dropLink() {
+  if (linked) Serial.println("Waiting for partner");
+  if (linked) Serial.println("WT1 PEER OFF");
+  linked = false;
+  peerSupportsTiming = false;
+  remoteDown = false;
+  updateSounder();
+  if (HOST_STATION) peer = IPAddress(0,0,0,0);
+}
+
+bool wifiReady(int status) {
+  if (HOST_STATION) return status == WL_AP_LISTENING || status == WL_AP_CONNECTED;
+  return status == WL_CONNECTED;
+}
+
+void serviceNetwork() {
+  if (socketOpen) {
+    if (millis() - lastStatus < 1000) return;
+    lastStatus = millis();
+    if (wifiReady(WiFi.status())) return;
+    dropLink();
+    udp.stop();
+    socketOpen = false;
+  }
+  if (keyDown || (attempted && millis() - lastAttempt < 3000)) return;
+  attempted = true;
+  lastAttempt = millis();
+  int status = WiFi.status();
+  if (!wifiReady(status)) {
+    Serial.println(HOST_STATION ? "Starting local Wi-Fi" : "Joining Station A");
+    status = HOST_STATION ? WiFi.beginAP(networkName, password) : WiFi.begin(networkName, password);
+  }
+  if (!wifiReady(status)) return;
+  if (!HOST_STATION) {
+    peer = WiFi.gatewayIP();
+    if (peer == IPAddress(0,0,0,0)) return;
+  }
+  socketOpen = udp.begin(port) == 1;
+  if (socketOpen) {
+    Serial.print("Radio ready at ");
+    Serial.println(WiFi.localIP());
+  }
+}
+
+void sendState() {
+  if (peer == IPAddress(0,0,0,0)) return;
+  ++sentSequence;
+  // Retransmit the sender's completed marks so both boards show the same history
+  // even if a key edge arrives late or its first packet is lost.
+  uint8_t count = localHistory.visible(millis()) ? localHistory.count : 0;
+  uint8_t packet[timedPacketSize] = {
+    'T', 'G', packetVersion, uint8_t(HOST_STATION ? 'A' : 'B'),
+    uint8_t(sentSequence >> 8), uint8_t(sentSequence), uint8_t(keyDown),
+    uint8_t(localHistory.revision >> 8), uint8_t(localHistory.revision), count,
+    uint8_t((localHistory.dashes | timingFlag) >> 8), uint8_t(localHistory.dashes)
+  };
+  if (udp.beginPacket(peer, port)) {
+    // Only upgraded peers receive the longer packet. The most recent completed
+    // mark repeats on the heartbeat, so a lost key-up packet can be recovered.
+    if (peerSupportsTiming) {
+      putDuration(packet + statePacketSize, lastGap);
+      putDuration(packet + statePacketSize + 4, lastHold);
+    }
+    udp.write(packet, peerSupportsTiming ? timedPacketSize : statePacketSize);
+    udp.endPacket();
+  }
+  lastSent = millis();
+}
+
+void receiveState() {
+  uint8_t packet[timedPacketSize];
+  int size = udp.parsePacket();
+  if (size != statePacketSize && size != timedPacketSize) return;
+  IPAddress from = udp.remoteIP();
+  if (udp.read(packet, size) != size) return;
+  if (packet[0] != 'T' || packet[1] != 'G' || packet[2] != packetVersion ||
+      packet[3] != (HOST_STATION ? 'B' : 'A') || packet[6] > 1 ||
+      packet[9] > historySize) return;
+  if ((!HOST_STATION || linked) && from != peer) return;
+  uint16_t sequence = (uint16_t(packet[4]) << 8) | packet[5];
+  uint16_t advance = sequence - receivedSequence;
+  if (linked && (advance == 0 || advance >= 0x8000)) return;
+  bool newlyLinked = !linked;
+  peer = from;
+  receivedSequence = sequence;
+  lastReceived = millis();
+  linked = true;
+  if (packet[6] && !remoteDown) {
+    Serial.print("WT1 DOWN ");
+    Serial.println(otherStation);
+  }
+  remoteDown = packet[6] != 0;
+  updateSounder();
+  uint16_t revision = (uint16_t(packet[7]) << 8) | packet[8];
+  uint16_t dashes = (uint16_t(packet[10]) << 8) | packet[11];
+  bool timed = (dashes & timingFlag) != 0;
+  if (newlyLinked || timed != peerSupportsTiming) {
+    peerSupportsTiming = timed;
+    reportPeer();
+  }
+  uint16_t completed = revision - partnerHistory.revision;
+  if (!newlyLinked && timed && completed && packet[9] && size == timedPacketSize) {
+    if (completed > 1) {
+      Serial.print("WT1 GAP ");
+      Serial.println(otherStation);
+    }
+    reportMark(otherStation, getDuration(packet + statePacketSize),
+               getDuration(packet + statePacketSize + 4));
+  }
+  recordPartnerHistory(packet[9], dashes & ~timingFlag, revision, newlyLinked);
+  if (newlyLinked) {
+    Serial.println("Partner linked");
+    sendState();
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  setupPanel();
+  showIcon(Waiting);
+  // The bridge keeps joining in the background between short status checks.
+  WiFi.setTimeout(100);
+}
+
+void loop() {
+  serviceUsb();
+  bool changed = readKeyChange();
+  if (changed) {
+    updateSounder();
+    recordLocalEdge();
+  }
+  if (linked && millis() - lastReceived >= timeoutMs) dropLink();
+  showStationStatus();
+  serviceNetwork();
+  if (!socketOpen) return;
+  if (changed || millis() - lastSent >= repeatMs) sendState();
+  receiveState();
+}
