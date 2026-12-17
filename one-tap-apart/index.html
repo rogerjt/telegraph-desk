@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>One Tap Apart · Telegraph lab</title>
+<style>
+*{box-sizing:border-box} [hidden]{display:none!important}body{margin:0;background:#f7f5ef;color:#112432;font:17px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}main{max-width:920px;width:91%;margin:auto;padding:4vh 0}
+.flag,.strip{display:flex;justify-content:space-between;align-items:center;gap:14px}.flag{font:650 12px/1.35 ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;border-bottom:1px solid #b3bfbe;padding:0 0 20px}.tag{color:#9f3c20}
+.wrap{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:7%;margin-top:clamp(32px,9vh,130px)}h1{font:normal clamp(64px,9vw,104px)/.94 Georgia,serif;letter-spacing:-.055em;margin:10px 0 28px}h1 em{color:#ad411f} .marks{height:14px;max-width:180px;display:flex;align-items:center;gap:6px}.marks i{border-radius:9px;width:9px;height:9px;display:block;background:#ad411f}.marks i:nth-child(n+4):nth-child(-n+6){width:26px}
+h2{font:500 31px/1.16 Georgia,serif;letter-spacing:-.03em;margin:0 0 16px}p{margin:0 0 16px;color:#455860} form{padding:clamp(18px,3.5vw,36px);background:#fff;border-radius:18px;border:1px solid #d9d9d0;box-shadow:0 7px 25px #152c3f0b}
+label{font-weight:650;display:block;font-size:14px;margin-bottom:8px}input,button{font:inherit;color:inherit}input[type=password],input[type=text],input[type=file]{min-width:0;width:100%;padding:11px 10px;background:#f4f6f5;border:1px solid #95a9ab;border-radius:7px;font:16px/1.5 ui-monospace,monospace;margin-bottom:8px}input[type=file]{font-size:14px;overflow:hidden}input::file-selector-button{border:0;padding:6px;border-radius:4px;background:#d9e4e2;color:#112432;font:600 14px system-ui;cursor:pointer}button{cursor:pointer;font-weight:650;border:0;border-radius:8px;background:#112432;color:white;padding:13px 18px}button:disabled{opacity:.65;cursor:wait}button:hover{background:#97401e}form button{width:100%;margin-top:9px}input[type=checkbox]{accent-color:#112432;width:16px;height:16px;vertical-align:-3px}.show{font-weight:450}.help,#notice{font-size:14px;line-height:1.45}#notice{margin:12px 0 0;color:#963a19}#notice:empty{margin:0}.strip{background:#112432;color:#f7f5ef;padding:6px 3%;font-size:14px;height:48px}.strip button{font-size:14px;padding:6px 10px}#close{background:#f7f5ef;color:#112432}#room{position:fixed;inset:0;display:flex;flex-direction:column}iframe{border:0;width:100%;flex:1;background:#f7f5ef}progress{width:100%;margin-top:12px;accent-color:#ad411f}#choose.drag{outline:3px dashed #ad411f;outline-offset:5px}
+@media(max-width:685px){.wrap{display:block;margin-top:30px}h1{font-size:clamp(38px,10vw,60px);margin:0 0 16px}h1 br{display:none}form{margin-top:25px}.flag{font-size:10px}.marks{display:none}.strip{gap:4px}.strip button{font-size:13px}}
+</style></head><body>
+<main id="door">
+<div class="flag"><span>Telegraph lab &nbsp; / &nbsp; 01</span><span class="tag">Class access</span></div>
+<div class="wrap"><section><h1>One Tap<br> <em>Apart</em></h1><p>Two telegraph stations. Nine taps. Can you find the one press that changed the message?</p><div class="marks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></section>
+<form id="login" autocomplete="off" onsubmit="return false"><h2>Open the lab</h2>
+<div id="choose"><p class="help">Choose the encrypted <strong>OneTapApart.html</strong> file your teacher shared. It stays on this device.</p><label for="blob">Class file</label><input type="file" id="blob" accept=".html,text/html"></div>
+<label for="pw">Class password</label><input type="password" id="pw" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" required maxlength="80" placeholder="Enter the class password">
+<label class="show"><input id="show" type="checkbox"> Show password</label>
+<button id="go" type="submit">Unlock lesson &nbsp; →</button><progress id="progress" max="100" value="1" hidden></progress>
+<p id="notice" role="status"></p></form></div>
+</main>
+<div id="room" hidden><div class="strip"><button id="home">← Lesson home</button><span>Telegraph lab</span><button id="close">Lock</button></div><iframe title="One Tap Apart lesson" id="page" allow="fullscreen; serial" allowfullscreen></iframe></div>
+<script id="sealed" type="application/octet-stream"></script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),utf=new TextDecoder(),ascii=new TextEncoder();
+let assets=new Map(),urls=new Map(),picked=null;
+const embedded=el('sealed').textContent;
+el('choose').hidden=!!embedded;
+el('show').onchange=()=>{el('pw').type=el('show').checked?'text':'password'};
+el('blob').onchange=()=>{picked=el('blob').files[0];el('notice').textContent=''};
+function problem(msg){throw new Error(msg)}
+async function unseal(encoded,pw,progress){
+ const subtle=globalThis.crypto?.subtle;
+ if(!subtle||typeof DecompressionStream==='undefined')problem('Open this lesson in an up-to-date Chrome, Edge, Firefox or Safari browser.');
+ const binary=atob(encoded),bytes=new Uint8Array(binary.length);
+ for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+ const check=Array.from(new Uint8Array(await subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+ if(check!=='b188a4cb2fdbff0976994339cc66a6b01d501f97be4cefce6be8d1415b7a3aa7')problem('This class file differs from the original. Ask your teacher for a fresh copy.');
+ const keyText=pw.toUpperCase().replace(/[\s-]/g,'').replace(/(.{4})(?=.)/g,'$1-');
+ const raw=await subtle.importKey('raw',ascii.encode(keyText),'PBKDF2',false,['deriveKey']);
+ const key=await subtle.deriveKey({name:'PBKDF2',salt:bytes.subarray(0,16),iterations:650000,hash:'SHA-256'},raw,{name:'AES-GCM',length:256},false,['decrypt']);
+ let pos=16;
+ async function read(n,len){
+  const part=bytes.subarray(pos,pos+len);pos+=len;
+  return await subtle.decrypt({name:'AES-GCM',iv:part.subarray(0,12),additionalData:ascii.encode('OneTap/1/'+n)},key,part.subarray(12));
+ }
+ let config;
+ try{config=JSON.parse(utf.decode(await read(0,46)))}catch{problem('That password didn’t unlock the lesson. Check the letters and numbers and try again.')}
+ const [count,size,nfiles]=config,blocks=[];
+ for(let i=1;i<=count;i++){blocks.push(await read(i,Math.min(1450028,bytes.length-pos)));progress(i/count)}
+ const stream=new Blob(blocks).stream().pipeThrough(new DecompressionStream('gzip'));
+ const pack=await new Response(stream).arrayBuffer();
+ if(pack.byteLength!==size||pos!==bytes.length)problem('Incomplete class file. Download another copy.');
+ const start=4+new DataView(pack).getUint32(0,true),index=JSON.parse(utf.decode(new Uint8Array(pack,4,start-4)));
+ const files=new Map();
+ for(const [name,mime,offset,len] of index)files.set(name,{mime,body:new Uint8Array(pack,start+offset,len)});
+ if(files.size!==nfiles)problem('The lesson could not be verified.');
+ return files
+}
+function urlOf(key){
+ if(!urls.has(key)){const {body,mime}=assets.get(key);urls.set(key,URL.createObjectURL(new Blob([body],{type:mime})))}
+ return urls.get(key)
+}
+function prepare(path){
+ const source=utf.decode(assets.get(path).body);
+ const base='https://lesson.invalid/';
+ return source.replace(/\b(src|href|poster)="([^"]*)"/g,(tag,attr,ref)=>{
+   if(/^(?:data:|#|https?:)/i.test(ref))return tag;
+   const u=new URL(ref,base+path), key=u.pathname.slice(1);
+   if(!assets.has(key))return tag;
+   if(key.endsWith('.html'))return 'href="#lesson/'+key+u.hash+'" data-page="'+key+u.hash+'"';
+   const extra=attr!=='href'?'':/\.(?:ino|h|cjs|csv|vtt|3mf|stl|txt)$/i.test(key)?' download="'+key.split('/').pop()+'"':' target="_blank" rel="noopener noreferrer"';
+   return attr+'="'+urlOf(key)+'"'+extra
+ }).replace(/(download="[^"]+") download/g,'$1')
+}
+function render(view){
+ const [name,section]=view.split('#');if(!assets.has(name)||!name.endsWith('.html'))return;
+ const frame=el('page');
+ frame.onload=()=>{
+   const doc=frame.contentDocument;if(!doc)return;
+   doc.addEventListener('click',e=>{
+     const a=e.target.closest('a');if(!a)return;
+     if(a.dataset.page){e.preventDefault();go(a.dataset.page)}
+     else if(a.getAttribute('href')?.startsWith('#')){e.preventDefault();doc.getElementById(a.getAttribute('href').slice(1))?.scrollIntoView()}
+   });
+   if(section)doc.getElementById(section)?.scrollIntoView();
+ };
+ frame.srcdoc=prepare(name).replaceAll('location.hash',JSON.stringify(section?'#'+section:''));
+
+}
+function go(view){if(view!==route())history.pushState(null,'','#lesson/'+view);render(view)}
+function route(){const path=location.hash.replace(/^#lesson\//,'');return assets.has(path.split('#')[0])&&/\.html(#[-a-zA-Z0-9_]+)?$/.test(path)?path:'index.html'}
+window.onpopstate=()=>{if(assets.size)render(route())};
+el('home').onclick=()=>go('index.html');
+function lock(){
+ el('page').onload=null;el('page').srcdoc='';el('room').hidden=true;el('door').hidden=false;
+ for(const u of urls.values())URL.revokeObjectURL(u);
+ urls.clear();assets.clear();el('pw').value='';el('pw').type='password';el('show').checked=false;el('notice').textContent='';
+}
+el('close').onclick=()=>{lock();el('pw').focus()};
+window.addEventListener('pagehide',lock);
+el('login').onsubmit=async e=>{
+ e.preventDefault();
+ const note=el('notice'),busy=el('progress'),btn=el('go');
+ note.textContent='';btn.disabled=true;busy.hidden=false;busy.value=4;
+ try{
+  let encoded=embedded;
+  if(!encoded){
+    if(!picked||picked.size>50000000)problem('Select the OneTapApart.html class file first.');
+    const source=await picked.text();
+    const start='<script id="sealed" type="application/octet-stream">';
+    const at=source.indexOf(start);
+    if(at<0)problem('Choose the OneTapApart.html file from your teacher.');
+    encoded=source.slice(at+start.length,source.indexOf('<',at+start.length));
+  }
+  note.textContent='Checking your class password…';
+  assets=await unseal(encoded,el('pw').value,n=>{busy.value=15+85*n;note.textContent='Opening the film and activities…'});
+  el('pw').value='';note.textContent='';el('room').hidden=false;el('door').hidden=true;render(route())
+ }catch(err){note.textContent=err.message||'Unable to open the file. Try a fresh copy.';el('pw').select()}
+ finally{busy.hidden=true;btn.disabled=false}
+};
+</script></body></html>
