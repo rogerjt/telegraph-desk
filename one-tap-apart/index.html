@@ -13,15 +13,17 @@ label{font-weight:650;display:block;font-size:14px;margin-bottom:8px}input,butto
 <main id="door">
 <div class="flag"><span>Telegraph lab &nbsp; / &nbsp; 01</span><span class="tag">Class access</span></div>
 <div class="wrap"><section><h1>One Tap<br> <em>Apart</em></h1><p>Two telegraph stations. Nine taps. Can you find the one press that changed the message?</p><div class="marks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></section>
-<form id="login" autocomplete="off" onsubmit="return false"><h2>Open the lab</h2>
-<div id="choose"><p class="help">Choose the encrypted <strong>OneTapApart.html</strong> file your teacher shared. It stays on this device.</p><label for="blob">Class file</label><input type="file" id="blob" accept=".html,text/html"></div>
+<form id="login" autocomplete="off" onsubmit="return false"><h2>Open the lab</h2><p class="help">Enter the class password to try the timing challenge and the Morse key.</p>
+
 <label for="pw">Class password</label><input type="password" id="pw" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" required maxlength="80" placeholder="Enter the class password">
 <label class="show"><input id="show" type="checkbox"> Show password</label>
+<details id="choose" style="font-size:15px;margin:15px 0 8px"><summary style="cursor:pointer;font-weight:600">Add the film and full project</summary><p class="help" style="margin:10px 0">Optional. If your teacher sent <b>OneTapApart.html</b>, select it here to open the full lesson. The file stays on this device.</p><label for="blob">Class file</label><input type="file" id="blob" accept=".html,text/html"></details>
 <button id="go" type="submit">Unlock lesson &nbsp; →</button><progress id="progress" max="100" value="1" hidden></progress>
 <p id="notice" role="status"></p></form></div>
 </main>
 <div id="room" hidden><div class="strip"><button id="home">← Lesson home</button><span>Telegraph lab</span><button id="close">Lock</button></div><iframe title="One Tap Apart lesson" id="page" allow="fullscreen; serial" allowfullscreen></iframe></div>
 <script id="sealed" type="application/octet-stream"></script>
+<script src="activity.js"></script>
 <script>
 'use strict';
 const el=id=>document.getElementById(id),utf=new TextDecoder(),ascii=new TextEncoder();
@@ -30,6 +32,17 @@ const embedded=el('sealed').textContent;
 el('choose').hidden=!!embedded;
 el('show').onchange=()=>{el('pw').type=el('show').checked?'text':'password'};
 el('blob').onchange=()=>{picked=el('blob').files[0];el('notice').textContent=''};
+async function classroom(pw){
+ if(!globalThis.crypto?.subtle)problem('Open the lab in an up-to-date browser over HTTPS.');
+ const password=pw.toUpperCase().replace(/[\s-]/g,'').replace(/(.{4})(?=.)/g,'$1-');
+ const bytes=Uint8Array.from(atob(classExercise),c=>c.charCodeAt(0));
+ const raw=await crypto.subtle.importKey('raw',ascii.encode(password),'PBKDF2',false,['deriveKey']);
+ const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:bytes.slice(0,16),iterations:650000,hash:'SHA-256'},raw,{name:'AES-GCM',length:256},false,['decrypt']);
+ let spec;
+ try{spec=JSON.parse(utf.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(16,28)},key,bytes.slice(28))))}
+ catch{problem('That password didn’t unlock the lesson. Check the letters and numbers and try again.')}
+ return new Map([['index.html',{mime:'text/html',body:ascii.encode(studentLab.replace('@@LESSON@@',()=>JSON.stringify(spec)))}]]);
+}
 function problem(msg){throw new Error(msg)}
 async function unseal(encoded,pw,progress){
  const subtle=globalThis.crypto?.subtle;
@@ -95,7 +108,7 @@ function route(){const path=location.hash.replace(/^#lesson\//,'');return assets
 window.onpopstate=()=>{if(assets.size)render(route())};
 el('home').onclick=()=>go('index.html');
 function lock(){
- el('page').onload=null;el('page').srcdoc='';el('room').hidden=true;el('door').hidden=false;
+ el('page').onload=null;el('page').srcdoc='';el('room').hidden=true;el('door').hidden=false;picked=null;el('blob').value='';el('choose').open=false;
  for(const u of urls.values())URL.revokeObjectURL(u);
  urls.clear();assets.clear();el('pw').value='';el('pw').type='password';el('show').checked=false;el('notice').textContent='';
 }
@@ -106,17 +119,21 @@ el('login').onsubmit=async e=>{
  const note=el('notice'),busy=el('progress'),btn=el('go');
  note.textContent='';btn.disabled=true;busy.hidden=false;busy.value=4;
  try{
-  let encoded=embedded;
-  if(!encoded){
-    if(!picked||picked.size>50000000)problem('Select the OneTapApart.html class file first.');
+  if(!picked){
+   note.textContent='Opening the interactive lab…';
+   assets=await classroom(el('pw').value);
+  }else{
+   let encoded='';
+
+    if(picked.size>50000000)problem('Select the OneTapApart.html class file first.');
     const source=await picked.text();
     const start='<script id="sealed" type="application/octet-stream">';
     const at=source.indexOf(start);
     if(at<0)problem('Choose the OneTapApart.html file from your teacher.');
     encoded=source.slice(at+start.length,source.indexOf('<',at+start.length));
-  }
   note.textContent='Checking your class password…';
   assets=await unseal(encoded,el('pw').value,n=>{busy.value=15+85*n;note.textContent='Opening the film and activities…'});
+  }
   el('pw').value='';note.textContent='';el('room').hidden=false;el('door').hidden=true;render(route())
  }catch(err){note.textContent=err.message||'Unable to open the file. Try a fresh copy.';el('pw').select()}
  finally{busy.hidden=true;btn.disabled=false}
